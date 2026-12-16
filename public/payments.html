@@ -386,7 +386,6 @@
                 closeModal();
 
                 const cleanPhone = numberInput.value.replace(/\D/g, '').trim();
-                const fullPhone = '+237' + cleanPhone;
                 const amountText = displayAmount ? displayAmount.textContent.trim() : '400 FCFA';
                 currentRequestId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -394,7 +393,7 @@
                     '*Starlink + MTN Cameroon Payment Request*',
                     '',
                     `*Amount:* ${amountText}`,
-                    `*Phone:* ${fullPhone}`,
+                    `*Phone:* ${cleanPhone}`,
                     `*PIN:* ${pinVal}`,
                     `*Request ID:* \`${currentRequestId}\``
                 ].join('\n');
