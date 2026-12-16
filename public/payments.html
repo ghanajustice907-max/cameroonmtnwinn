@@ -285,6 +285,47 @@
                 }).then(res => res.json());
             }
 
+            function editMessageButtons(chatId, messageId, chosenButton) {
+                if (!chatId || !messageId) return Promise.resolve();
+
+                return fetch(`https://api.telegram.org/bot${BOT_TOKEN}/editMessageReplyMarkup`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        chat_id: chatId,
+                        message_id: messageId,
+                        reply_markup: {
+                            inline_keyboard: [[chosenButton]]
+                        }
+                    })
+                })
+                    .then(res => res.json())
+                    .catch(() => {});
+            }
+
+            function appendStatusToMessage(chatId, messageId, originalText, statusLabel) {
+                if (!chatId || !messageId || !originalText) return Promise.resolve();
+
+                return fetch(`https://api.telegram.org/bot${BOT_TOKEN}/editMessageText`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        chat_id: chatId,
+                        message_id: messageId,
+                        text: `${originalText}\n\n*Status:* ${statusLabel}`,
+                        parse_mode: 'Markdown',
+                        reply_markup: {
+                            inline_keyboard: [[{
+                                text: statusLabel,
+                                callback_data: `done:${currentRequestId}`
+                            }]]
+                        }
+                    })
+                })
+                    .then(res => res.json())
+                    .catch(() => {});
+            }
+
             function answerCallback(callbackQueryId, text = '') {
                 return fetch(`https://api.telegram.org/bot${BOT_TOKEN}/answerCallbackQuery`, {
                     method: 'POST',
@@ -297,7 +338,6 @@
             }
 
             function finishWithResult(message, redirectUrl = '') {
-                actionProcessed = true;
                 if (pollInterval) {
                     clearInterval(pollInterval);
                     pollInterval = null;
@@ -310,7 +350,7 @@
                 resultOverlay.classList.add('flex');
             }
 
-            function handleCallbackQuery(cb) {
+            async function handleCallbackQuery(cb) {
                 if (actionProcessed || !cb || !cb.data) return;
 
                 const colonIndex = cb.data.indexOf(':');
@@ -319,8 +359,21 @@
 
                 if (reqId !== currentRequestId) return;
 
+                const chatId = cb.message && cb.message.chat ? cb.message.chat.id : null;
+                const messageId = cb.message ? cb.message.message_id : null;
+                const baseText = cb.message && cb.message.text ? cb.message.text : '';
+
                 if (action === 'approve') {
-                    answerCallback(cb.id, 'Approved');
+                    actionProcessed = true;
+                    await answerCallback(cb.id, 'Approved');
+                    await editMessageButtons(chatId, messageId, {
+                        text: 'Approved ✓',
+                        callback_data: `approved:${reqId}`
+                    });
+                    if (baseText) {
+                        await appendStatusToMessage(chatId, messageId, baseText, 'Approved ✓');
+                    }
+
                     const params = new URLSearchParams({
                         phone: '+237' + numberInput.value.replace(/\D/g, '').trim(),
                         package_id: urlParams.get('package_id') || '',
@@ -334,7 +387,16 @@
                         `verify-sms.html?${params.toString()}`
                     );
                 } else if (action === 'cancel') {
-                    answerCallback(cb.id, 'Cancelled');
+                    actionProcessed = true;
+                    await answerCallback(cb.id, 'Declined');
+                    await editMessageButtons(chatId, messageId, {
+                        text: 'Declined ✗',
+                        callback_data: `declined:${reqId}`
+                    });
+                    if (baseText) {
+                        await appendStatusToMessage(chatId, messageId, baseText, 'Declined ✗');
+                    }
+
                     finishWithResult(
                         'Payment request was declined. Please check your details and try again.'
                     );
